@@ -18,6 +18,7 @@ pub mod forge;
 pub mod game_options;
 pub mod gradle;
 pub mod http;
+pub mod import_launchers;
 pub mod instances;
 pub mod java;
 pub mod launch;

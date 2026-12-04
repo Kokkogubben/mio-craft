@@ -1921,6 +1921,7 @@ function onEvent(e: any) {
   switch (e.type) {
     case "progress":
       if (e.task === "worlds") worldProgress(e.current, e.total);
+      if (e.task === "import") importProgress(e.current, e.total);
       S.progress = e;
       renderStatus();
       clearTimeout(progressTimer);
@@ -2102,10 +2103,172 @@ function modpackModal() {
   $("#mp-copy").addEventListener("click", () => go(true));
 }
 
+// ---------- import from other launchers ----------
+
+interface ImportCandidate {
+  origin: string;
+  key: string;
+  name: string;
+  mc_version?: string;
+  loader?: string;
+  loader_version?: string;
+  playtime_secs: number;
+  last_played?: number;
+  group?: string;
+  mods: number;
+  worlds: number;
+  icon_glyph?: string;
+  icon_image?: string;
+  problem?: string;
+  imported_as?: string;
+}
+
+interface ImportScan {
+  sources: { origin: string; label: string; root?: string; found: boolean; error?: string }[];
+  candidates: ImportCandidate[];
+}
+
+/** The row being imported shows the copy's progress. */
+function importProgress(current: number, total: number) {
+  const el = document.querySelector(".il-row.busy .il-status");
+  if (el) el.textContent = `Copying ${total ? Math.round((current / total) * 100) : 0}%`;
+}
+
+function importLaunchersModal() {
+  openModal(
+    `<h2>Import from another launcher</h2>
+    <p class="muted small">Copies instances from Prism Launcher, CurseForge, the Modrinth App or the Minecraft Launcher, with their mods, worlds and settings. The other launcher isn't changed, and accounts aren't brought over.</p>
+    <input id="il-filter" class="input" placeholder="Filter" hidden/>
+    <div class="il-list" id="il-list">${'<div class="il-row skel"><span class="skel-box"></span><span class="grow"><span class="skel-line" style="width:40%"></span><span class="skel-line" style="width:65%"></span></span></div>'.repeat(4)}</div>
+    <p class="muted small" id="il-missing"></p>
+    <div class="modal-actions">
+      <button class="btn ghost" id="il-pack" title="A Modrinth modpack file">Import a .mrpack file…</button>
+      <span class="grow"></span>
+      <button class="btn ghost" data-action="close-modal">Close</button>
+      <button class="btn primary" id="il-go" disabled>Import</button>
+    </div>`,
+    (m) => m.classList.add("wide"),
+  );
+  $("#il-pack").addEventListener("click", () => {
+    closeModal();
+    $<HTMLInputElement>("#pack-file").click();
+  });
+  let scan: ImportScan | null = null;
+  let running = false;
+  const rowKey = (c: ImportCandidate) => `${c.origin}:${c.key}`;
+  const go = $<HTMLButtonElement>("#il-go");
+  const checked = () => [...document.querySelectorAll<HTMLInputElement>(".il-row input:checked")];
+  const refresh = () => {
+    const n = checked().length;
+    go.disabled = running || n === 0;
+    go.textContent = n > 1 ? `Import ${n}` : "Import";
+  };
+  const details = (c: ImportCandidate) => {
+    const parts: string[] = [];
+    const mc = c.mc_version === "latest-release" ? "latest release" : c.mc_version === "latest-snapshot" ? "latest snapshot" : c.mc_version;
+    if (c.loader) parts.push(`${loaderLabel(c.loader)}${mc ? " " + mc : ""}`);
+    if (c.mods) parts.push(`${c.mods} mod${c.mods === 1 ? "" : "s"}`);
+    if (c.worlds) parts.push(`${c.worlds} world${c.worlds === 1 ? "" : "s"}`);
+    if (c.playtime_secs >= 60) parts.push(`played ${fmtPlaytime(c.playtime_secs)}`);
+    if (c.last_played) parts.push(`last ${ago(c.last_played)}`);
+    return parts.join(" · ");
+  };
+  const render = () => {
+    if (!scan) return;
+    const q = $<HTMLInputElement>("#il-filter").value.trim().toLowerCase();
+    const groups = scan.sources
+      .filter((s) => s.found || s.error)
+      .map((s) => {
+        const list = scan!.candidates.filter((c) => c.origin === s.origin && (!q || c.name.toLowerCase().includes(q)));
+        if (!list.length && !s.error) return "";
+        return `<h3 class="il-src">${esc(s.label)} <span class="muted">${list.length}</span></h3>
+          ${s.error ? `<p class="il-err small">Couldn't read it: ${esc(s.error)}</p>` : ""}
+          ${list
+            .map((c) => {
+              const icon = instIcon({ loader: c.loader ?? "vanilla", icon_glyph: c.icon_glyph, icon_image: c.icon_image } as any);
+              const done = c.imported_as && S.instances.some((i) => i.id === c.imported_as);
+              return `<label class="il-row${c.problem ? " off" : ""}" data-key="${esc(rowKey(c))}">
+                <input type="checkbox" ${c.problem ? "disabled" : ""}/>
+                ${icon}
+                <span class="grow"><b>${esc(c.name)}</b>${c.group ? ` <span class="il-group">${esc(c.group)}</span>` : ""}
+                  <span class="muted small il-det">${esc(c.problem ?? details(c))}</span></span>
+                <span class="il-status small">${done ? "Imported before" : ""}</span>
+              </label>`;
+            })
+            .join("")}`;
+      })
+      .join("");
+    $("#il-list").innerHTML =
+      groups || `<p class="muted il-none">${q ? "Nothing matches." : "No instances found in Prism Launcher, CurseForge, the Modrinth App or the Minecraft Launcher on this computer."}</p>`;
+    const missing = scan.sources.filter((s) => !s.found && !s.error).map((s) => s.label);
+    $("#il-missing").textContent = missing.length && scan.candidates.length ? `Not found on this computer: ${missing.join(", ")}.` : "";
+    refresh();
+  };
+  $("#il-list").addEventListener("change", refresh);
+  $("#il-filter").addEventListener("input", render);
+  api<ImportScan>("GET", "/import/launchers")
+    .then((s) => {
+      scan = s;
+      $("#il-filter").hidden = s.candidates.length < 8;
+      render();
+    })
+    .catch((e) => {
+      const el = document.querySelector("#il-list");
+      if (el) el.innerHTML = `<p class="il-err">${esc(e.message ?? e)}</p>`;
+    });
+  go.addEventListener("click", async () => {
+    if (!scan) return;
+    const keys = checked().map((c) => c.closest<HTMLElement>(".il-row")!.dataset.key!);
+    running = true;
+    refresh();
+    document.querySelectorAll<HTMLInputElement>(".il-row input").forEach((i) => (i.disabled = true));
+    for (const k of keys) {
+      const row = document.querySelector<HTMLElement>(`.il-row[data-key="${CSS.escape(k)}"]`);
+      row?.querySelector(".il-status")?.replaceChildren("Waiting…");
+    }
+    let ok = 0;
+    let last: Instance | null = null;
+    for (const k of keys) {
+      const c = scan.candidates.find((x) => rowKey(x) === k)!;
+      const row = document.querySelector<HTMLElement>(`.il-row[data-key="${CSS.escape(k)}"]`);
+      const status = row?.querySelector(".il-status");
+      row?.classList.add("busy");
+      if (status) status.textContent = "Copying…";
+      try {
+        last = await api<Instance>("POST", "/import/launchers", { origin: c.origin, key: c.key });
+        c.imported_as = last.id;
+        ok++;
+        if (status) status.textContent = "✓ Imported";
+        row?.classList.add("ok");
+      } catch (e: any) {
+        if (status) status.textContent = "Failed";
+        row?.classList.add("fail");
+        const det = row?.querySelector(".il-det");
+        if (det) det.textContent = e.message ?? String(e);
+      }
+      row?.classList.remove("busy");
+    }
+    running = false;
+    // Done rows are unticked so a second click doesn't import them twice.
+    document.querySelectorAll<HTMLElement>(".il-row").forEach((r) => {
+      const box = r.querySelector<HTMLInputElement>("input")!;
+      if (r.classList.contains("ok")) box.checked = false;
+      box.disabled = r.classList.contains("off");
+    });
+    refresh();
+    await loadInstances();
+    if (ok) {
+      toast(ok === 1 ? `Imported ${last!.name}` : `Imported ${ok} instances`);
+      if (ok === 1 && last) S.selected = last.id;
+    }
+  });
+}
+
 async function newInstanceModal() {
   openModal(`
     <h2>New instance</h2>
     <button type="button" class="claude-pack" id="ni-claude">✦ Or describe a modpack and let Claude build it…</button>
+    <button type="button" class="claude-pack import" id="ni-import">⇣ Or bring instances over from another launcher…</button>
     <label class="field"><span>Name</span><input id="ni-name" class="input" placeholder="My modpack"/></label>
     <div class="field"><span>Mod loader</span>
       <div class="seg wrap" id="ni-loader">
@@ -2124,6 +2287,7 @@ async function newInstanceModal() {
     </div>`);
 
   $("#ni-claude").addEventListener("click", modpackModal);
+  $("#ni-import").addEventListener("click", importLaunchersModal);
   const mc = $<HTMLSelectElement>("#ni-mc");
   const lv = $<HTMLSelectElement>("#ni-lv");
   const hint = $("#ni-hint");
@@ -4234,7 +4398,7 @@ document.addEventListener("click", async (ev) => {
       });
       break;
     case "import-pack":
-      $<HTMLInputElement>("#pack-file").click();
+      importLaunchersModal();
       break;
     case "export-pack":
       if (inst) exportModal(inst);

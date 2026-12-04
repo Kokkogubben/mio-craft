@@ -140,6 +140,7 @@ pub fn router(l: Launcher, token: String) -> Router {
         .route("/instances/{id}/live/command", post(live_command))
         .route("/projects/{id}/hotswap", post(hotswap_project))
         .route("/instances/{id}/crash/dismiss", post(dismiss_crash))
+        .route("/import/launchers", get(scan_launchers).post(import_from_launcher))
         .route(
             "/modpacks/import",
             post(import_pack).layer(axum::extract::DefaultBodyLimit::max(1024 * 1024 * 1024)),
@@ -180,6 +181,8 @@ pub async fn serve(l: Launcher) -> Result<ApiInfo> {
     };
     crate::http::write_json(&l.paths.api_file(), &info).await?;
     discord::start(&l);
+    let l2 = l.clone();
+    tokio::spawn(async move { crate::import_launchers::clean_staging(&l2).await });
     let app = router(l, token);
     tokio::spawn(async move {
         if let Err(e) = axum::serve(listener, app).await {
@@ -684,6 +687,21 @@ struct UpdateBody {
 async fn apply_updates(State(s): State<AppState>, Path(id): Path<String>, body: Option<Json<UpdateBody>>) -> R<browse::InstallReport> {
     let b = body.map(|b| b.0).unwrap_or_default();
     Ok(Json(browse::apply_updates(&s.l, &id, b.files).await?))
+}
+
+async fn scan_launchers(State(s): State<AppState>) -> R<crate::import_launchers::Scan> {
+    Ok(Json(crate::import_launchers::scan(&s.l).await?))
+}
+
+#[derive(Deserialize)]
+struct ImportFromLauncher {
+    origin: crate::import_launchers::Origin,
+    key: String,
+}
+
+async fn import_from_launcher(State(s): State<AppState>, Json(b): Json<ImportFromLauncher>) -> R<Value> {
+    let i = crate::import_launchers::import(&s.l, b.origin, &b.key).await?;
+    Ok(Json(instance_json(&s.l, &i).await))
 }
 
 async fn import_pack(State(s): State<AppState>, body: axum::body::Bytes) -> R<modpack::ImportReport> {

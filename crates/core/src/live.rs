@@ -297,6 +297,7 @@ mod tests {
             icon_image: None,
             launch: Default::default(),
             group: None,
+            imported_from: None,
         }
     }
 

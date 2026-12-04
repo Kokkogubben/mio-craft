@@ -3559,3 +3559,98 @@ div.cl-text {
 .pack-icon.blank {
   background: var(--surface-2);
 }
+
+/* Import from other launchers */
+.claude-pack.import {
+  margin-top: -8px;
+  color: var(--text);
+}
+.il-list {
+  max-height: min(52vh, 480px);
+  overflow-y: auto;
+  margin: 8px 0 4px;
+  padding-right: 4px;
+}
+#il-filter {
+  margin-top: 4px;
+}
+.il-src {
+  margin: 14px 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.il-src:first-child {
+  margin-top: 4px;
+}
+.il-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.il-row:hover {
+  background: var(--surface-2);
+}
+.il-row.off {
+  cursor: default;
+  opacity: 0.55;
+}
+.il-row.off:hover {
+  background: none;
+}
+.il-row .grow {
+  min-width: 0;
+}
+.il-row .grow > b {
+  font-weight: 600;
+}
+.il-row .inst-icon {
+  flex: none;
+}
+.il-det {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.il-group {
+  margin-left: 4px;
+  padding: 0 6px;
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 11px;
+}
+.il-status {
+  flex: none;
+  color: var(--muted);
+}
+.il-row.ok .il-status {
+  color: var(--ok, #3fb950);
+}
+.il-row.fail .il-status,
+.il-row.fail .il-det,
+.il-err {
+  color: var(--danger, #e5534b);
+}
+.il-row.fail .il-det {
+  white-space: normal;
+}
+.il-row.skel {
+  cursor: default;
+}
+.il-row.skel .skel-box {
+  width: 36px;
+  height: 36px;
+  margin: 0;
+  flex: none;
+}
+.il-row.skel .skel-line {
+  margin: 6px 0;
+}
+.il-none {
+  padding: 18px 0;
+  text-align: center;
+}

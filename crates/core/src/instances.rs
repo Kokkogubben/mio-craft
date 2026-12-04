@@ -52,6 +52,9 @@ pub struct Instance {
     /// The group (folder) the instance is listed under, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<String>,
+    /// `<launcher>:<key>` of the other launcher's instance this was copied from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub imported_from: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -143,7 +146,7 @@ pub struct NewInstance {
     pub ram_mb: Option<u32>,
 }
 
-fn now() -> u64 {
+pub(crate) fn now() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
@@ -151,7 +154,7 @@ fn now() -> u64 {
 }
 
 /// A free instance id made from a name.
-fn free_id(l: &Launcher, name: &str) -> String {
+pub(crate) fn free_id(l: &Launcher, name: &str) -> String {
     let base = slug(name);
     let mut id = base.clone();
     let mut n = 2;
@@ -245,6 +248,7 @@ pub async fn create(l: &Launcher, req: NewInstance) -> Result<Instance> {
         icon_image: None,
         launch: Default::default(),
         group: None,
+        imported_from: None,
     };
     tokio::fs::create_dir_all(l.paths.mods_dir(&inst.id)).await?;
     save(l, &inst).await?;
@@ -320,6 +324,7 @@ pub async fn duplicate(l: &Launcher, id: &str, name: Option<String>) -> Result<I
         playtime_secs: 0,
         last_exit: None,
         crash_dismissed_at: None,
+        imported_from: None,
         ..src
     };
     save(l, &inst).await?;
