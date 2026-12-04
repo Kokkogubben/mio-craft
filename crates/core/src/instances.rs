@@ -332,7 +332,8 @@ fn copy_dir(from: &std::path::Path, to: &std::path::Path, top: bool) -> Result<(
     for e in std::fs::read_dir(from)? {
         let e = e?;
         let ty = e.file_type()?;
-        if top && e.file_name() == "instance.json" {
+        // World backups stay with the original.
+        if top && (e.file_name() == "instance.json" || e.file_name() == "backups") {
             continue;
         }
         let dest = to.join(e.file_name());

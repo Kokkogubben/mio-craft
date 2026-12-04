@@ -140,7 +140,7 @@ interface Account {
   selected: boolean;
 }
 
-type Tab = "mods" | "browse" | "packs" | "servers" | "projects" | "console";
+type Tab = "mods" | "browse" | "packs" | "worlds" | "servers" | "projects" | "console";
 type Server = { index: number; name: string; address: string; icon?: string };
 
 type BrowseKind = "mod" | "shader" | "resourcepack";
@@ -222,6 +222,8 @@ const S = {
   logs: new Map<string, string[]>(),
   /** Each instance's multiplayer list, once loaded. */
   servers: new Map<string, Server[]>(),
+  /** Each instance's worlds and their backups, once loaded. */
+  worlds: new Map<string, WorldsData>(),
   progress: null as null | { task: string; current: number; total: number; message: string },
 };
 
@@ -739,13 +741,14 @@ function renderMain() {
     </header>
     ${crashBanner(inst)}
     <div class="tabs" role="tablist">
-      ${(["mods", "browse", "packs", "servers", "projects", "console"] as Tab[])
+      ${(["mods", "browse", "packs", "worlds", "servers", "projects", "console"] as Tab[])
         .map((t) => {
           const rp = S.resourcePacks?.for === inst.id ? S.resourcePacks : null;
           const label =
             t === "mods" ? `Mods <span class="count">${S.mods.length}</span>`
             : t === "browse" ? "Browse"
             : t === "packs" ? `Resource packs${rp ? ` <span class="count">${rp.packs.length}</span>` : ""}`
+            : t === "worlds" ? `Worlds${S.worlds.has(inst.id) ? ` <span class="count">${S.worlds.get(inst.id)!.worlds.length}</span>` : ""}`
             : t === "servers" ? `Servers${S.servers.has(inst.id) ? ` <span class="count">${S.servers.get(inst.id)!.length}</span>` : ""}`
             : t === "projects" ? `Claude projects <span class="count">${projectsFor(inst).length}</span>`
             : "Console";
@@ -753,7 +756,7 @@ function renderMain() {
         })
         .join("")}
     </div>
-    <section class="tab-body">${S.tab === "mods" ? modsTab(inst) : S.tab === "browse" ? browseTab(inst) : S.tab === "packs" ? packsTab(inst) : S.tab === "servers" ? serversTab(inst) : S.tab === "projects" ? projectsTab(inst) : consoleTab(inst)}</section>`;
+    <section class="tab-body">${S.tab === "mods" ? modsTab(inst) : S.tab === "browse" ? browseTab(inst) : S.tab === "packs" ? packsTab(inst) : S.tab === "worlds" ? worldsTab(inst) : S.tab === "servers" ? serversTab(inst) : S.tab === "projects" ? projectsTab(inst) : consoleTab(inst)}</section>`;
   slide("tab", main.querySelector(".tabs"), main.querySelector(".tab.active"));
   if (mainSlide) {
     slideIn(main, 0, mainSlide * 28);
@@ -761,6 +764,7 @@ function renderMain() {
   }
   if (S.tab === "browse" && S.browse.instance !== inst.id && !S.browse.loading) runSearch(false);
   if (S.tab === "servers" && !S.servers.has(inst.id)) loadServers(inst.id);
+  if (S.tab === "worlds" && !S.worlds.has(inst.id)) loadWorlds(inst.id);
   if (S.tab === "console") consoleMounted(inst);
   for (const [id, val] of [["mod-filter", S.modFilter], ["browse-q", S.browse.q]] as const) {
     const el = document.querySelector<HTMLInputElement>(`#${id}`);
@@ -1429,6 +1433,202 @@ function serversTab(inst: Instance): string {
     }`;
 }
 
+// ---------- worlds (saves/ and their backups) ----------
+
+type World = {
+  folder: string;
+  name: string;
+  mode?: string;
+  hardcore: boolean;
+  version?: string;
+  last_played?: number;
+  size: number;
+  icon?: string;
+  unreadable: boolean;
+};
+type WorldBackup = { file: string; size: number; created: number };
+type WorldsData = { worlds: World[]; backups: Record<string, WorldBackup[]>; saves_dir: string; backups_dir: string };
+
+const worldsLoading = new Set<string>();
+/** World folders whose backup list is open. */
+const worldsOpen = new Set<string>();
+/** The world being backed up or restored ("folder" or "folder/file"). */
+let worldBusy: { instance: string; key: string; label: string } | null = null;
+
+function loadWorlds(id: string) {
+  if (worldsLoading.has(id)) return;
+  worldsLoading.add(id);
+  api<WorldsData>("GET", `/instances/${enc(id)}/worlds`)
+    .then((w) => S.worlds.set(id, w))
+    .catch((e) => {
+      S.worlds.set(id, { worlds: [], backups: {}, saves_dir: "", backups_dir: "" });
+      toast((e as Error).message, "err");
+    })
+    .finally(() => {
+      worldsLoading.delete(id);
+      if (S.selected === id && S.tab === "worlds") renderMain();
+    });
+}
+
+const WORLD_ICON = `<svg class="pix-icon" width="22" height="22" viewBox="0 0 11 11" shape-rendering="crispEdges" fill="currentColor"><path d="M2 1h7v1h1v7h-1v1h-7v-1h-1v-7h1z" opacity=".3"/><path d="M3 3h3v1h1v2h-2v-1h-2zM6 6h2v2h-1v1h-2v-2h1z"/></svg>`;
+
+const worldDate = (secs: number) => new Date(secs * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+
+function backupRows(inst: Instance, folder: string, list: WorldBackup[], blocked: boolean): string {
+  return list
+    .map((b) => {
+      const busy = worldBusy?.instance === inst.id && worldBusy.key === `${folder}/${b.file}`;
+      return `
+      <div class="wb-row">
+        <span>${esc(worldDate(b.created))}</span>
+        <span class="muted small">${fmtSize(b.size)}</span>
+        <button class="btn small ghost" data-action="world-restore" data-folder="${esc(folder)}" data-file="${esc(b.file)}" ${blocked ? "disabled" : ""} title="Unpack it as a new world next to the others">${busy ? "Restoring…" : "Restore as copy"}</button>
+        <button class="icon-btn" data-action="world-backup-delete" data-folder="${esc(folder)}" data-file="${esc(b.file)}" ${blocked ? "disabled" : ""} title="Delete this backup" aria-label="Delete backup">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg>
+        </button>
+      </div>`;
+    })
+    .join("");
+}
+
+function worldsTab(inst: Instance): string {
+  const data = S.worlds.get(inst.id);
+  const running = S.running.has(`game:${inst.id}`) || S.busy.has(`launch:${inst.id}`);
+  const blocked = running || !!worldBusy;
+  const toolbar = `
+    <div class="toolbar">
+      <span class="muted grow">${running ? "The game is running. Close it to back up or restore a world." : "Backups are zip files kept outside the game folder."}</span>
+      ${data?.saves_dir ? `<button class="btn ghost" data-action="open-path" data-path="${esc(data.saves_dir)}">Saves folder</button>` : ""}
+      ${data && Object.keys(data.backups).length ? `<button class="btn ghost" data-action="open-path" data-path="${esc(data.backups_dir)}">Backups folder</button>` : ""}
+    </div>`;
+  if (!data)
+    return (
+      toolbar +
+      '<div class="mod-list">' +
+      '<div class="mod srv"><span class="srv-icon skel-box"></span><div class="mod-text"><span class="skel-line" style="width:35%"></span><span class="skel-line" style="width:55%"></span></div></div>'.repeat(3) +
+      "</div>"
+    );
+  const row = (w: World) => {
+    const backups = data.backups[w.folder] ?? [];
+    const open = worldsOpen.has(w.folder);
+    const busy = worldBusy?.instance === inst.id && worldBusy.key === w.folder;
+    const meta = [
+      w.unreadable ? "Couldn't read its details" : "",
+      w.mode ? w.mode[0].toUpperCase() + w.mode.slice(1) : "",
+      w.hardcore ? "Hardcore" : "",
+      w.version ?? "",
+      w.last_played ? `played ${ago(w.last_played)}` : "",
+      fmtSize(w.size),
+    ].filter(Boolean);
+    return `
+      <div class="world">
+        <div class="mod srv">
+          <span class="srv-icon">${w.icon ? `<img src="${w.icon}" alt="" width="40" height="40"/>` : WORLD_ICON}</span>
+          <div class="mod-text">
+            <div class="mod-title"><span class="mod-name">${esc(w.name)}</span>${w.name !== w.folder ? ` <span class="muted small mono">${esc(w.folder)}</span>` : ""}</div>
+            <div class="mod-file">${esc(meta.join(" · "))}</div>
+          </div>
+          <div class="mod-actions">
+            ${backups.length ? `<button class="btn small ghost wb-toggle ${open ? "open" : ""}" data-action="world-backups" data-folder="${esc(w.folder)}" aria-expanded="${open}">${backups.length} backup${backups.length === 1 ? "" : "s"}</button>` : ""}
+            <button class="btn small ghost" data-action="open-path" data-path="${esc(data.saves_dir + (data.saves_dir.includes("\\") ? "\\" : "/") + w.folder)}">Open</button>
+            <button class="btn small" data-action="world-backup" data-folder="${esc(w.folder)}" ${blocked ? "disabled" : ""}>${busy ? `<span class="wb-pct">Backing up…</span>` : "Back up"}</button>
+          </div>
+        </div>
+        ${open && backups.length ? `<div class="wb-list">${backupRows(inst, w.folder, backups, blocked)}</div>` : ""}
+      </div>`;
+  };
+  const known = new Set(data.worlds.map((w) => w.folder));
+  const orphans = Object.entries(data.backups).filter(([f]) => !known.has(f));
+  return (
+    toolbar +
+    (data.worlds.length
+      ? `<div class="mod-list">${data.worlds.map(row).join("")}</div>`
+      : `<div class="note">No worlds yet. Worlds you create in the game show up here.</div>`) +
+    (orphans.length
+      ? `<h3 class="wb-orphans">Backups of worlds that are gone</h3>
+        <div class="mod-list">${orphans
+          .map(
+            ([folder, list]) => `
+          <div class="world">
+            <div class="mod srv"><span class="srv-icon">${WORLD_ICON}</span><div class="mod-text"><div class="mod-title"><span class="mod-name mono">${esc(folder)}</span></div><div class="mod-file">${list.length} backup${list.length === 1 ? "" : "s"}</div></div></div>
+            <div class="wb-list">${backupRows(inst, folder, list, blocked)}</div>
+          </div>`,
+          )
+          .join("")}</div>`
+      : "")
+  );
+}
+
+function toggleWorldBackups(folder: string) {
+  if (worldsOpen.has(folder)) worldsOpen.delete(folder);
+  else worldsOpen.add(folder);
+  renderMain();
+}
+
+/** Live percentage on the Back up button while a backup runs. */
+function worldProgress(current: number, total: number) {
+  if (!worldBusy || worldBusy.key.includes("/")) return;
+  const el = document.querySelector<HTMLElement>(".wb-pct");
+  if (el && total > 0 && current < total) el.textContent = `Backing up ${Math.floor((current / total) * 100)}%`;
+}
+
+async function backupWorld(inst: Instance, folder: string) {
+  if (worldBusy) return;
+  const w = S.worlds.get(inst.id)?.worlds.find((x) => x.folder === folder);
+  worldBusy = { instance: inst.id, key: folder, label: w?.name ?? folder };
+  renderMain();
+  try {
+    const b = await api<WorldBackup>("POST", `/instances/${enc(inst.id)}/worlds/${enc(folder)}/backup`);
+    toast(`Backed up ${w?.name ?? folder} (${fmtSize(b.size)})`);
+    worldsOpen.add(folder);
+  } catch (e) {
+    toast((e as Error).message, "err");
+  } finally {
+    worldBusy = null;
+    S.worlds.delete(inst.id);
+    renderMain();
+  }
+}
+
+async function restoreWorld(inst: Instance, folder: string, file: string) {
+  if (worldBusy) return;
+  worldBusy = { instance: inst.id, key: `${folder}/${file}`, label: folder };
+  renderMain();
+  try {
+    const r = await api<{ folder: string }>("POST", `/instances/${enc(inst.id)}/worlds/${enc(folder)}/backups/${enc(file)}/restore`);
+    toast(`Restored as "${r.folder}". The original world wasn't touched.`);
+  } catch (e) {
+    toast((e as Error).message, "err");
+  } finally {
+    worldBusy = null;
+    S.worlds.delete(inst.id);
+    renderMain();
+  }
+}
+
+async function deleteWorldBackup(inst: Instance, folder: string, file: string) {
+  const data = S.worlds.get(inst.id);
+  const b = data?.backups[folder]?.find((x) => x.file === file);
+  const gone = !!data && !data.worlds.some((w) => w.folder === folder);
+  const last = gone && (data?.backups[folder]?.length ?? 0) <= 1;
+  const ok = await ask({
+    title: "Delete this backup?",
+    body: `The backup from <strong>${esc(b ? worldDate(b.created) : file)}</strong>${b ? ` (${fmtSize(b.size)})` : ""} is deleted. ${
+      last ? "It's the last copy of a world that's gone, so the world can't be brought back after this." : gone ? "The world itself is already gone." : "The world itself isn't touched."
+    } This can't be undone.`,
+    ok: "Delete backup",
+    danger: true,
+  });
+  if (!ok) return;
+  try {
+    await api("DELETE", `/instances/${enc(inst.id)}/worlds/${enc(folder)}/backups/${enc(file)}`);
+  } catch (e) {
+    toast((e as Error).message, "err");
+  }
+  S.worlds.delete(inst.id);
+  renderMain();
+}
+
 /** Show an instance on the Instances page with one of its tabs open. */
 async function openTab(inst: Instance, tab: Tab) {
   if (settingsOpen) closeSettings();
@@ -1720,6 +1920,7 @@ let progressTimer: number | undefined;
 function onEvent(e: any) {
   switch (e.type) {
     case "progress":
+      if (e.task === "worlds") worldProgress(e.current, e.total);
       S.progress = e;
       renderStatus();
       clearTimeout(progressTimer);
@@ -1755,6 +1956,8 @@ function onEvent(e: any) {
       S.running.delete(e.source);
       if (e.source.startsWith("game:")) {
         S.servers.delete(e.source.slice(5));
+        // Played worlds changed (last played, size, maybe new ones).
+        S.worlds.delete(e.source.slice(5));
         // The game wrote a new log (and maybe a crash report).
         if (C.filesFor === e.source.slice(5)) C.files = null;
       }
@@ -3302,7 +3505,7 @@ function copySettingsModal(target: Instance) {
 async function deleteInstance(inst: Instance) {
   const sure = await ask({
     title: `Delete "${inst.name}"?`,
-    body: "Its worlds, mods and settings are deleted too. This can't be undone.",
+    body: "Its worlds, world backups, mods and settings are deleted too. This can't be undone.",
     ok: "Delete instance",
     danger: true,
   });
@@ -3472,6 +3675,7 @@ document.addEventListener("contextmenu", (ev) => {
     "sep",
     { label: "Edit…", run: () => instanceModal(inst) },
     { label: "Copy game settings…", run: () => copySettingsModal(inst) },
+    { label: "Worlds…", run: () => openTab(inst, "worlds") },
     { label: "Servers…", run: () => openTab(inst, "servers") },
     { label: inst.group ? "Move to another group…" : "Move to group…", run: () => groupModal(inst) },
     ...(canMakeShortcuts ? [{ label: "Create desktop shortcut", run: () => makeShortcut(inst) }] : []),
@@ -3900,6 +4104,18 @@ document.addEventListener("click", async (ev) => {
       break;
     case "add-server":
       if (inst) serverModal(inst);
+      break;
+    case "world-backup":
+      if (inst) backupWorld(inst, el.dataset.folder!);
+      break;
+    case "world-backups":
+      toggleWorldBackups(el.dataset.folder!);
+      break;
+    case "world-restore":
+      if (inst) restoreWorld(inst, el.dataset.folder!, el.dataset.file!);
+      break;
+    case "world-backup-delete":
+      if (inst) deleteWorldBackup(inst, el.dataset.folder!, el.dataset.file!);
       break;
     case "edit-server": {
       const sv = inst && S.servers.get(inst.id)?.find((x) => x.index === Number(el.dataset.index));

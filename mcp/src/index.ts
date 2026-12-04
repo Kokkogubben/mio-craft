@@ -171,6 +171,32 @@ server.registerTool(
 );
 
 server.registerTool(
+  "list_worlds",
+  {
+    description: "List an instance's worlds (folder, name, game mode, version, size, last played) and the backups of each, including backups of worlds that were deleted.",
+    inputSchema: { instance_id: z.string() },
+  },
+  async ({ instance_id }) =>
+    run(async () => {
+      const r = await call<{ worlds: { folder: string; name: string; mode?: string; hardcore: boolean; version?: string; size: number; last_played?: number }[]; backups: Record<string, { file: string; size: number; created: number }[]> }>("GET", `/instances/${enc(instance_id)}/worlds`);
+      return {
+        worlds: r.worlds.map((w) => ({ ...w, last_played: w.last_played ? new Date(w.last_played * 1000).toISOString() : undefined, backups: (r.backups[w.folder] ?? []).length })),
+        backups: Object.fromEntries(Object.entries(r.backups).map(([k, v]) => [k, v.map((b) => ({ file: b.file, size: b.size, created: new Date(b.created * 1000).toISOString() }))])),
+      };
+    }),
+);
+
+server.registerTool(
+  "backup_world",
+  {
+    description: "Back up a world (by its folder from list_worlds) to a zip outside the game folder, for example before trying live mode or risky mod changes. The game must be closed. Restoring is done by the user in the Worlds tab.",
+    inputSchema: { instance_id: z.string(), world_folder: z.string() },
+  },
+  async ({ instance_id, world_folder }) =>
+    run(() => call("POST", `/instances/${enc(instance_id)}/worlds/${enc(world_folder)}/backup`)),
+);
+
+server.registerTool(
   "set_mod_enabled",
   {
     description: "Enable or disable a mod in an instance by its file name (from list_mods).",

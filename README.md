@@ -49,6 +49,7 @@ MioCraft does three things:
 - **Mod sets**: in the Mods tab, save the mods that are on as a set ("Full", "Light") and switch between sets with one pick. Sets remember mods by project or mod id, so updates don't break them; a mod you add joins the set you're in. Switching waits until the game is closed
 - **Mod check**: the Mods tab warns about required mods that are missing (mods bundled inside other jars count), mods made for another loader, and the same mod installed twice
 - **Resource packs** tab: every instance (vanilla too) lists its resource packs with their icons; turn them on or off for the next start, delete them, or **Find resource packs** on Modrinth and CurseForge
+- **Worlds** tab: every world with its game mode, version, size and when it was last played. **Back up** zips a world into the instance's `backups` folder (outside the game folder); backups can be restored as a copy next to the original, and backups of deleted worlds stay listed so they can still be brought back
 - **Servers** tab: the instance's multiplayer list (the same `servers.dat` the game uses, so changes show up in game too). Add, edit and remove servers, and press **Join** to start the game straight into a server
 - **Copy game settings** between instances: keybinds (mods’ too), video, sound, accessibility, chat, skin parts and language, from another instance, the Minecraft Launcher or an `options.txt` file. Each instance keeps its other settings, keybinds are converted between the pre-1.13 and current formats, and the old file is kept as `options.txt.bak`
 - **Java downloaded automatically**: the launcher fetches the Java version each Minecraft version needs
@@ -77,7 +78,7 @@ MioCraft does three things:
 - **Ask Claude to fix** on the crash banner opens Claude Code with the crash details
 - **Live mode** (experimental, Fabric on Minecraft 26.x): change the game while it runs: hotswap code, add new blocks and items with live textures, and an experimental mode that registers real content mid-game. Each part is a toggle in the instance's settings
 - **Gradle downloaded automatically**, so you don't need to install anything to build mods
-- **MCP server for Claude Code** with 32 tools: create instances and mods, build, install, run a test client, read logs and crash reports
+- **MCP server for Claude Code** with 34 tools: create instances and mods, build, install, run a test client, read logs and crash reports
 
 ## How it fits together
 
@@ -217,6 +218,7 @@ use their own approved Azure app instead by entering its client ID under
 | `list_minecraft_versions`, `list_loader_versions` | Available versions |
 | `list_mods`, `set_mod_enabled` | An instance's mod list |
 | `check_mods` | Missing required mods, mods for another loader, and mods installed twice, without starting the game |
+| `list_worlds`, `backup_world` | List worlds and their backups, and back up a world (for example before trying live mode) |
 | `search_online_mods`, `install_online_mod` | Find and install Modrinth / CurseForge mods (with required dependencies), or shader packs with `kind: "shader"` |
 | `check_mod_updates`, `update_mods` | Update browser-installed mods |
 | `export_modpack` | Export an instance as a `.mrpack` |

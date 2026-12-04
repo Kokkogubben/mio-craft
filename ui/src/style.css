@@ -3015,6 +3015,46 @@ body.xp:not(.plain) .modal.ask .btn.danger {
 
 /* ---------- servers tab ---------- */
 
+.world + .world {
+  margin-top: 0;
+}
+
+.wb-toggle::after {
+  content: " ▾";
+  font-size: 10px;
+}
+
+.wb-toggle.open::after {
+  content: " ▴";
+}
+
+.wb-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 2px 0 8px 52px;
+}
+
+.wb-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--surface-2);
+  font-size: 13px;
+}
+
+.wb-row > span:first-child {
+  flex: 1;
+}
+
+.wb-orphans {
+  margin: 20px 0 8px;
+  font-size: 14px;
+  color: var(--muted);
+}
+
 .srv-icon {
   flex: none;
   display: grid;

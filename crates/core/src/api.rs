@@ -101,6 +101,10 @@ pub fn router(l: Launcher, token: String) -> Router {
         .route("/instances/{id}/mod-sets/rename", post(rename_mod_set))
         .route("/instances/{id}/mod-sets/remove", post(remove_mod_set))
         .route("/instances/{id}/servers", get(list_servers).post(add_server))
+        .route("/instances/{id}/worlds", get(list_worlds))
+        .route("/instances/{id}/worlds/{folder}/backup", post(backup_world))
+        .route("/instances/{id}/worlds/{folder}/backups/{file}", delete(delete_world_backup))
+        .route("/instances/{id}/worlds/{folder}/backups/{file}/restore", post(restore_world))
         .route("/instances/{id}/servers/{index}", patch(update_server).delete(remove_server))
         .route("/game-options/sources", get(game_option_sources))
         .route("/game-options/copy", post(copy_game_options))
@@ -266,6 +270,24 @@ async fn worn_cape(State(s): State<AppState>, Path(id): Path<String>) -> std::re
 
 async fn memory_advice(State(s): State<AppState>, Path(id): Path<String>) -> R<crate::memory::Advice> {
     Ok(Json(crate::memory::advise(&s.l, &id).await?))
+}
+
+async fn list_worlds(State(s): State<AppState>, Path(id): Path<String>) -> R<crate::worlds::Worlds> {
+    Ok(Json(crate::worlds::list(&s.l, &id).await?))
+}
+
+async fn backup_world(State(s): State<AppState>, Path((id, folder)): Path<(String, String)>) -> R<crate::worlds::Backup> {
+    Ok(Json(crate::worlds::backup(&s.l, &id, &folder).await?))
+}
+
+async fn restore_world(State(s): State<AppState>, Path((id, folder, file)): Path<(String, String, String)>) -> R<Value> {
+    let folder = crate::worlds::restore(&s.l, &id, &folder, &file).await?;
+    Ok(Json(json!({ "folder": folder })))
+}
+
+async fn delete_world_backup(State(s): State<AppState>, Path((id, folder, file)): Path<(String, String, String)>) -> R<Value> {
+    crate::worlds::delete_backup(&s.l, &id, &folder, &file).await?;
+    Ok(ok())
 }
 
 async fn check_mods(State(s): State<AppState>, Path(id): Path<String>) -> R<mod_check::Report> {

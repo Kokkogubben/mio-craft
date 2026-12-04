@@ -45,6 +45,7 @@ pub mod secrets;
 pub mod servers;
 pub mod shaders;
 pub mod templates;
+pub mod worlds;
 
 use std::sync::Arc;
 

@@ -334,6 +334,10 @@ pub async fn launch(l: &Launcher, instance_id: &str, account_id: Option<&str>, s
         crate::servers::check_address(s)?;
     }
     let mut inst = instances::get(l, instance_id).await?;
+    // Also held while one of its worlds is backed up or restored.
+    if l.processes.is_running(&game_source(&inst.id)).await {
+        anyhow::bail!("{} is already running, or one of its worlds is being backed up or restored", inst.name);
+    }
     if inst.version_id.is_none() {
         inst = instances::install(l, instance_id).await?;
     } else {

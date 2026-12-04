@@ -218,10 +218,13 @@ async fn instances_part(l: &Launcher) -> Result<Vec<Item>> {
     for inst in instances::list(l).await? {
         let dir = l.paths.instance_dir(&inst.id);
         let game = l.paths.game_dir(&inst.id);
-        let (all, worlds, mods) = tokio::join!(size(dir.clone()), size(game.join("saves")), size(game.join("mods")));
+        let (all, worlds, mods, backups) = tokio::join!(size(dir.clone()), size(game.join("saves")), size(game.join("mods")), size(dir.join("backups")));
         let mut parts = vec![];
         if worlds > 0 {
             parts.push(format!("worlds {}", human(worlds)));
+        }
+        if backups > 0 {
+            parts.push(format!("world backups {}", human(backups)));
         }
         if mods > 0 {
             parts.push(format!("mods {}", human(mods)));
