@@ -2120,6 +2120,7 @@ interface ImportCandidate {
   icon_glyph?: string;
   icon_image?: string;
   problem?: string;
+  shares_folder_with?: number;
   imported_as?: string;
 }
 
@@ -2171,23 +2172,23 @@ function importLaunchersModal() {
     if (c.worlds) parts.push(`${c.worlds} world${c.worlds === 1 ? "" : "s"}`);
     if (c.playtime_secs >= 60) parts.push(`played ${fmtPlaytime(c.playtime_secs)}`);
     if (c.last_played) parts.push(`last ${ago(c.last_played)}`);
+    if (c.shares_folder_with) parts.push(`shares its folder (and worlds) with ${c.shares_folder_with} other profile${c.shares_folder_with === 1 ? "" : "s"}`);
     return parts.join(" · ");
   };
   const render = () => {
     if (!scan) return;
-    const q = $<HTMLInputElement>("#il-filter").value.trim().toLowerCase();
     const groups = scan.sources
       .filter((s) => s.found || s.error)
       .map((s) => {
-        const list = scan!.candidates.filter((c) => c.origin === s.origin && (!q || c.name.toLowerCase().includes(q)));
+        const list = scan!.candidates.filter((c) => c.origin === s.origin);
         if (!list.length && !s.error) return "";
-        return `<h3 class="il-src">${esc(s.label)} <span class="muted">${list.length}</span></h3>
+        return `<h3 class="il-src" data-origin="${esc(s.origin)}">${esc(s.label)} <span class="muted">${list.length}</span></h3>
           ${s.error ? `<p class="il-err small">Couldn't read it: ${esc(s.error)}</p>` : ""}
           ${list
             .map((c) => {
               const icon = instIcon({ loader: c.loader ?? "vanilla", icon_glyph: c.icon_glyph, icon_image: c.icon_image } as any);
               const done = c.imported_as && S.instances.some((i) => i.id === c.imported_as);
-              return `<label class="il-row${c.problem ? " off" : ""}" data-key="${esc(rowKey(c))}">
+              return `<label class="il-row${c.problem ? " off" : ""}" data-key="${esc(rowKey(c))}" data-origin="${esc(c.origin)}" data-name="${esc(c.name.toLowerCase())}">
                 <input type="checkbox" ${c.problem ? "disabled" : ""}/>
                 ${icon}
                 <span class="grow"><b>${esc(c.name)}</b>${c.group ? ` <span class="il-group">${esc(c.group)}</span>` : ""}
@@ -2199,13 +2200,27 @@ function importLaunchersModal() {
       })
       .join("");
     $("#il-list").innerHTML =
-      groups || `<p class="muted il-none">${q ? "Nothing matches." : "No instances found in Prism Launcher, CurseForge, the Modrinth App or the Minecraft Launcher on this computer."}</p>`;
+      (groups || `<p class="muted il-none">No instances found in Prism Launcher, CurseForge, the Modrinth App or the Minecraft Launcher on this computer.</p>`) +
+      `<p class="muted il-none" id="il-nomatch" hidden>Nothing matches.</p>`;
     const missing = scan.sources.filter((s) => !s.found && !s.error).map((s) => s.label);
     $("#il-missing").textContent = missing.length && scan.candidates.length ? `Not found on this computer: ${missing.join(", ")}.` : "";
     refresh();
   };
   $("#il-list").addEventListener("change", refresh);
-  $("#il-filter").addEventListener("input", render);
+  // Filtering hides rows rather than redrawing them, so ticks and import status stay.
+  $("#il-filter").addEventListener("input", () => {
+    const q = $<HTMLInputElement>("#il-filter").value.trim().toLowerCase();
+    let any = false;
+    document.querySelectorAll<HTMLElement>(".il-row[data-name]").forEach((r) => {
+      r.hidden = !!q && !r.dataset.name!.includes(q);
+      any ||= !r.hidden;
+    });
+    document.querySelectorAll<HTMLElement>(".il-src").forEach((h) => {
+      h.hidden = !document.querySelector(`.il-row[data-origin="${h.dataset.origin}"]:not([hidden])`);
+    });
+    const none = document.querySelector<HTMLElement>("#il-nomatch");
+    if (none) none.hidden = any;
+  });
   api<ImportScan>("GET", "/import/launchers")
     .then((s) => {
       scan = s;

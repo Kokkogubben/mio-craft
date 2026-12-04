@@ -3,9 +3,9 @@
 //! worlds and settings.
 //!
 //! Only ever reads the other launcher's files: everything is copied, nothing
-//! there is moved or changed. Accounts and sign-in tokens are never read, and
-//! commands, wrapper programs, environment variables and JVM arguments are never
-//! carried over (only the memory setting is). Links are never followed.
+//! there is moved or changed. Accounts and sign-in tokens are never queried or
+//! imported, and commands, wrapper programs, environment variables and JVM
+//! arguments are never carried over (only the memory setting is). Links are never followed.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -94,6 +94,12 @@ const DENY: &[&str] = &[
     "instance.json",
     "online-mods.json",
     "backups",
+    "webcache",
+    "webcache2",
+    "runtime",
+    "bin",
+    "install_logs",
+    "treatment_tags.json",
 ];
 
 fn denied(name: &str) -> bool {
@@ -138,6 +144,10 @@ pub struct Candidate {
     /// Why it can't be imported.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub problem: Option<String>,
+    /// Other profiles that use the same game folder (the official launcher's
+    /// shared `.minecraft`): importing each copies the same worlds again.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub shares_folder_with: usize,
     /// Our instance it was imported as before, if that still exists.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub imported_as: Option<String>,
@@ -168,6 +178,7 @@ impl Candidate {
             icon_glyph: None,
             icon_image: None,
             problem: None,
+            shares_folder_with: 0,
             imported_as: None,
             game_dir,
             rule: CopyRule::Deny,
@@ -192,6 +203,10 @@ impl Candidate {
     fn import_key(&self) -> String {
         format!("{}:{}", self.origin.id(), self.key)
     }
+}
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 fn count(dir: &Path, keep: impl Fn(&str, bool) -> bool) -> usize {
@@ -877,9 +892,22 @@ fn scan_official(root: &Path) -> Result<Vec<Candidate>> {
         let (game_dir, rule) = match p.game_dir.as_deref().map(str::trim).filter(|d| !d.is_empty()) {
             Some(d) => {
                 let d = PathBuf::from(d);
-                // A folder of its own for this profile: everything but launcher files.
                 let d = if d.is_absolute() { d } else { root.join(d) };
-                (d, CopyRule::Deny)
+                let canon = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+                let (cd, cr) = (canon(&d), canon(root));
+                if cd == cr {
+                    // The shared folder, named explicitly.
+                    (root.to_path_buf(), CopyRule::Allow(OFFICIAL_ALLOW))
+                } else if cr.starts_with(&cd) {
+                    // A folder around .minecraft (a home or drive folder): far too much to copy.
+                    let mut c = Candidate::new(Origin::Official, key, name, d);
+                    c.problem = Some("Its game folder contains the launcher's own folder".into());
+                    out.push(c);
+                    continue;
+                } else {
+                    // A folder of its own for this profile: everything but launcher files.
+                    (d, CopyRule::Deny)
+                }
             }
             None => (root.to_path_buf(), CopyRule::Allow(OFFICIAL_ALLOW)),
         };
@@ -918,6 +946,10 @@ fn scan_official(root: &Path) -> Result<Vec<Candidate>> {
             c.problem = Some("Its game folder is missing".into());
         }
         out.push(c.finish());
+    }
+    let shared = out.iter().filter(|c| c.problem.is_none() && matches!(c.rule, CopyRule::Allow(_))).count();
+    for c in out.iter_mut().filter(|c| c.problem.is_none() && matches!(c.rule, CopyRule::Allow(_))) {
+        c.shares_folder_with = shared - 1;
     }
     Ok(out)
 }
@@ -1035,11 +1067,19 @@ async fn import_candidate(l: &Launcher, c: Candidate) -> Result<Instance> {
     };
     let loader_version = match (loader, c.loader_version.clone().filter(|v| !v.is_empty())) {
         (Loader::Vanilla, _) => None,
-        (_, Some(v)) => Some(v),
-        (loader, None) => {
+        (loader, want) => {
+            // Checked before anything is copied: install would fail later otherwise.
             let v = loaders::versions(l, loader, &mc_version).await?;
-            let pick = loaders::default_version(&v).ok_or_else(|| anyhow!(loaders::unsupported_message(loader, &mc_version)))?;
-            Some(pick.version.clone())
+            match want {
+                Some(w) if v.iter().any(|x| x.version == w) => Some(w),
+                Some(w) => bail!("{} {w} for Minecraft {mc_version} can't be installed by MioCraft", loader.display_name()),
+                None => Some(
+                    loaders::default_version(&v)
+                        .ok_or_else(|| anyhow!(loaders::unsupported_message(loader, &mc_version)))?
+                        .version
+                        .clone(),
+                ),
+            }
         }
     };
     tokio::fs::create_dir_all(l.paths.instances()).await?;
@@ -1320,6 +1360,23 @@ mod source_tests {
         assert!(!out.join("launcher_accounts.json").exists());
         assert!(!out.join("launcher_profiles.json").exists());
         assert!(!out.join("versions").exists());
+        assert_eq!((a.shares_folder_with, b.shares_folder_with, c.shares_folder_with), (1, 1, 0));
+    }
+
+    #[test]
+    fn official_game_dir_at_or_around_the_root() {
+        let t = tempfile::tempdir().unwrap();
+        let r = t.path().join(".minecraft");
+        let profiles = serde_json::json!({"profiles": {
+            "same": {"name": "Same", "lastVersionId": "1.21.1", "gameDir": r.display().to_string()},
+            "around": {"name": "Around", "lastVersionId": "1.21.1", "gameDir": t.path().display().to_string()}}});
+        write(&r.join("launcher_profiles.json"), &profiles.to_string());
+        write(&r.join("webcache2/x"), "cache");
+        let mut found = scan_official(&r).unwrap();
+        found.sort_by(|a, b| a.key.cmp(&b.key));
+        assert!(found[0].problem.is_some(), "a folder around .minecraft isn't copied");
+        assert!(matches!(found[1].rule, CopyRule::Allow(_)), "the shared folder by name still gets the allowlist");
+        assert!(found[1].problem.is_none());
     }
 
     #[test]
@@ -1358,6 +1415,41 @@ mod source_tests {
         assert_eq!(c.tags["sodium.jar"].project_id, "AANobbMI");
         assert!(c.problem.is_none());
     }
+}
+
+/// Checks every real instance's loader version against the loader's list (counts only).
+/// `cargo test -p launcher-core real_loader_versions -- --ignored --nocapture`
+#[cfg(test)]
+#[tokio::test]
+#[ignore]
+async fn real_loader_versions() {
+    let dir = tempfile::tempdir().unwrap();
+    let l = Launcher::new(crate::paths::Paths::new(dir.path())).await.unwrap();
+    let mut lists: HashMap<(String, String), Vec<String>> = HashMap::new();
+    let (mut ok, mut missing, mut errors) = (0, vec![], 0);
+    for origin in Origin::ALL {
+        for c in scan_origin(origin).1 {
+            let (Some(loader), Some(mc), Some(want)) = (c.loader, c.mc_version.clone(), c.loader_version.clone()) else { continue };
+            let key = (format!("{loader:?}"), mc.clone());
+            if !lists.contains_key(&key) {
+                match loaders::versions(&l, loader, &mc).await {
+                    Ok(v) => {
+                        lists.insert(key.clone(), v.into_iter().map(|x| x.version).collect());
+                    }
+                    Err(_) => {
+                        errors += 1;
+                        continue;
+                    }
+                }
+            }
+            if lists[&key].contains(&want) {
+                ok += 1;
+            } else {
+                missing.push(format!("{origin:?} {loader:?} {want} for {mc}"));
+            }
+        }
+    }
+    println!("loader versions: ok={ok} errors={errors} missing={missing:?}");
 }
 
 /// Reads the real launchers on this computer and prints only counts (never names).

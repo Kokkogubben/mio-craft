@@ -69,7 +69,7 @@ MioCraft does three things:
 - **Drag and drop**: drop mod `.jar` files, shader or resource pack `.zip` files onto the window (or onto an instance in the list) to add them, or a `.mrpack` to import a modpack. Mods made for another loader get a warning
 - **Built-in shader browser**: the same browser has a **Shaders** switch that finds shader packs for the instance's Minecraft version on Modrinth and CurseForge, installs them into its `shaderpacks` folder, lists and removes installed packs, and offers to install **Iris** (the mod that loads them) if it's missing
 - **Mod updates**: check browser-installed mods for newer compatible versions, read what changed in each version (from Modrinth and CurseForge), and update one or all
-- **Import from other launchers**: bring instances over from Prism Launcher (and PolyMC), the CurseForge app, the Modrinth App and the Minecraft Launcher, with their mods, worlds, settings, playtime, groups and memory setting. Everything is copied: the other launcher is left as it was, and accounts are never read
+- **Import from other launchers**: bring instances over from Prism Launcher (and PolyMC), the CurseForge app, the Modrinth App and the Minecraft Launcher, with their mods, worlds, settings, playtime, groups and memory setting. Everything is copied: the other launcher is left as it was, and accounts are never imported
 - **Modpacks**: import Modrinth `.mrpack` files (Fabric, Quilt, Forge and NeoForge) and export instances to share, with Claude's mods included
 
 **Claude Code**
@@ -294,12 +294,15 @@ the problem and asks before changing anything.
 
 **From other launchers**: the download button next to *Instances* (or *New
 instance*) lists the instances of Prism Launcher, PolyMC, the CurseForge app,
-the Modrinth App and the Minecraft Launcher found on this computer. Tick the
+the Modrinth App and the Minecraft Launcher found on this computer (MultiMC
+is portable, so it isn't found by itself). Tick the
 ones to bring over; each is copied into a new instance with its mods, worlds,
 configs and options. The other launcher's files are only read, never changed.
 Its logs, caches and own files are skipped, accounts and sign-in data are never
-read, and commands, wrapper programs, environment variables and JVM arguments
-are not carried over (only the memory setting is). From the Minecraft
+imported (the Modrinth App's database is read from a temporary copy, and only
+its instance tables are queried), and commands, wrapper programs, environment
+variables and JVM arguments are not carried over (only the memory setting is).
+From the Minecraft
 Launcher's shared `.minecraft` folder only worlds, mods, configs, resource and
 shader packs, screenshots, options and the server list are copied. Mods that
 came from Modrinth or CurseForge keep their origin, so update checks work.
