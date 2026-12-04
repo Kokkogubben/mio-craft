@@ -2581,6 +2581,8 @@ function outfitModal(acc: Account) {
   let library: SavedSkin[] = [];
   let upload: Pick | null = null;
   let busy = false;
+  /** The library skin whose name is being edited. */
+  let renaming: string | null = null;
   const thumbs = new Map<string, string>();
 
   openModal(
@@ -2654,6 +2656,12 @@ function outfitModal(acc: Account) {
     document.querySelectorAll<HTMLButtonElement>("#of-model button").forEach((b) => b.classList.toggle("on", (b.dataset.v === "slim") === p.slim));
     const tile = (key: string, slim: boolean, name: string, extra = "") => {
       const t = thumbs.get(`${key}:${slim}`) ?? "";
+      // A text field can't sit inside a button, so the tile being renamed is a plain box.
+      if (key === renaming)
+        return `<div class="of-tile renaming ${p.key === key ? "on" : ""}">
+        ${t ? `<img src="${t}" alt=""/>` : '<span class="of-blank"></span>'}
+        <input class="of-rename" maxlength="40" value="${esc(name)}" aria-label="Skin name" spellcheck="false"/>
+      </div>`;
       return `<button class="of-tile ${p.key === key ? "on" : ""}" data-skin="${esc(key)}" title="${esc(name)}">
         ${t ? `<img src="${t}" alt=""/>` : '<span class="of-blank"></span>'}
         <span class="of-name">${esc(name)}</span>${extra}
@@ -2663,7 +2671,14 @@ function outfitModal(acc: Account) {
     const wearing = orig.png.slice("data:image/png;base64,".length);
     const lib = library
       .filter((l) => l.png !== wearing)
-      .map((l) => tile(l.id, l.slim, l.name, `<span class="of-del" data-del="${esc(l.id)}" title="Delete from the library" role="button">×</span>`));
+      .map((l) =>
+        tile(
+          l.id,
+          l.slim,
+          l.name,
+          `<span class="of-ren" data-ren="${esc(l.id)}" title="Rename" role="button">✎</span><span class="of-del" data-del="${esc(l.id)}" title="Delete from the library" role="button">×</span>`,
+        ),
+      );
     $("#of-skins").innerHTML =
       tile("current", orig.slim, "Wearing now") +
       (upload ? tile("upload", upload.slim, "New skin") : "") +
@@ -2746,8 +2761,50 @@ function outfitModal(acc: Account) {
   };
 
   const m = $(".outfit-modal");
+  // Renaming: Enter or leaving the field saves, Escape keeps the old name.
+  const finishRename = async (save: boolean) => {
+    const id = renaming;
+    const input = m.querySelector<HTMLInputElement>(".of-rename");
+    if (!id) return;
+    renaming = null;
+    const entry = library.find((l) => l.id === id);
+    const name = input?.value.trim() ?? "";
+    if (save && entry && name && name !== entry.name) {
+      const old = entry.name;
+      entry.name = name;
+      render();
+      try {
+        await api("PATCH", `/skins/${enc(id)}`, { name });
+      } catch (e) {
+        entry.name = old;
+        toast((e as Error).message, "err");
+        render();
+      }
+    } else render();
+  };
+  m.addEventListener("keydown", (ev) => {
+    if (!(ev.target as HTMLElement).classList.contains("of-rename")) return;
+    if (ev.key === "Enter" || ev.key === "Escape") {
+      ev.preventDefault();
+      ev.stopPropagation(); // Escape mustn't close the whole window
+      void finishRename(ev.key === "Enter");
+    }
+  });
+  m.addEventListener("focusout", (ev) => {
+    if ((ev.target as HTMLElement).classList.contains("of-rename")) void finishRename(true);
+  });
   m.addEventListener("click", async (ev) => {
     const t = ev.target as HTMLElement;
+    const ren = t.closest<HTMLElement>("[data-ren]");
+    if (ren) {
+      ev.stopPropagation();
+      renaming = ren.dataset.ren!;
+      render();
+      const input = m.querySelector<HTMLInputElement>(".of-rename");
+      input?.focus();
+      input?.select();
+      return;
+    }
     const del = t.closest<HTMLElement>("[data-del]");
     if (del) {
       ev.stopPropagation();

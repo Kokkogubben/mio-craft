@@ -2881,6 +2881,50 @@ body.xp:not(.plain) #outfit-tag {
   opacity: 0;
 }
 
+.of-ren {
+  position: absolute;
+  top: 2px;
+  left: 4px;
+  padding: 0 4px;
+  border-radius: 4px;
+  font-size: 12px;
+  color: var(--muted);
+  opacity: 0;
+}
+
+.of-tile:hover .of-ren,
+.of-ren:focus-visible {
+  opacity: 1;
+}
+
+.of-ren:hover {
+  background: var(--surface-3, var(--border));
+  color: var(--text);
+}
+
+.of-tile.renaming {
+  cursor: default;
+}
+
+.of-rename {
+  width: 100%;
+  min-width: 0;
+  height: 15px;
+  padding: 0 4px;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 11px;
+  line-height: 13px;
+  text-align: center;
+}
+
+.of-rename:focus {
+  outline: none;
+}
+
 .of-tile:hover .of-del,
 .of-del.armed {
   opacity: 1;
