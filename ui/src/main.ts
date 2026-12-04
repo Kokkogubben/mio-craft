@@ -2096,6 +2096,10 @@ function storageHtml(dataDir: string): string {
     <h2>Storage</h2>
     <p class="muted small">Everything MioCraft keeps is in <button class="link" data-action="open-path" data-path="${esc(dataDir)}">its data folder</button>. Things nothing uses any more can be removed here.</p>
     <div class="stor-total" id="stor-total"><span class="skel-line" style="width:180px"></span></div>
+    <div class="stor-bar" id="stor-bar" role="img" aria-label="Space used by each part"><span class="stor-seg pending" style="flex:1"></span></div>
+    <div class="stor-legend" id="stor-legend">${STOR_PARTS.map(
+      ([id, title], n) => `<button class="stor-key" data-action="stor-jump" data-part="${id}" style="--c:var(--stor-${n + 1})"><i></i><span>${title}</span><span class="muted">…</span></button>`,
+    ).join("")}</div>
     ${STOR_PARTS.map(
       ([id, title, desc]) => `
       <section class="settings-sec stor" id="stor-${id}">
@@ -2157,7 +2161,43 @@ function drawStorTotal() {
   const free = done.reduce((n, [id]) => n + stor.get(id)!.items.filter((i) => i.removable).reduce((m, i) => m + i.size, 0), 0);
   const counting = done.length < STOR_PARTS.length;
   box.innerHTML = `<strong>${fmtSize(total)}</strong><span class="muted">${counting ? " so far, still counting…" : " in total"}</span>${free ? `<span class="stor-free">${fmtSize(free)} can be removed</span>` : ""}`;
+  drawStorBar(total, counting);
 }
+
+/** One bar split by what takes the space, with a legend that doubles as the numbers. */
+function drawStorBar(total: number, counting: boolean) {
+  const bar = document.querySelector<HTMLElement>("#stor-bar");
+  const legend = document.querySelector<HTMLElement>("#stor-legend");
+  if (!bar || !legend) return;
+  const pct = (n: number) => (total ? (n / total) * 100 : 0);
+  const share = (n: number) => {
+    const p = pct(n);
+    return p >= 1 ? `${Math.round(p)}%` : p > 0 ? "<1%" : "0%";
+  };
+  const segs = STOR_PARTS.map(([id, title], n) => {
+    const p = stor.get(id);
+    if (!p || p.total <= 0) return "";
+    return `<span class="stor-seg" data-part="${id}" style="flex:${p.total} 0 0;--c:var(--stor-${n + 1})" title="${esc(title)}: ${fmtSize(p.total)} (${share(p.total)})"></span>`;
+  }).join("");
+  // Parts still being counted show as a shimmer at the end, so the bar never jumps from empty.
+  bar.innerHTML = (segs || "") + (counting ? `<span class="stor-seg pending" style="flex:${total ? total * 0.15 : 1} 0 0"></span>` : "");
+  for (const [id] of STOR_PARTS) {
+    const key = legend.querySelector<HTMLElement>(`[data-part="${id}"] .muted`);
+    const p = stor.get(id);
+    if (key) key.textContent = !p ? "…" : p.total > 0 ? `${fmtSize(p.total)} · ${share(p.total)}` : "empty";
+  }
+}
+
+// Hovering a segment or a legend entry picks out the other.
+document.addEventListener("pointerover", (ev) => {
+  const el = (ev.target as HTMLElement).closest<HTMLElement>("#stor-bar .stor-seg[data-part], #stor-legend .stor-key");
+  const part = el?.dataset.part ?? null;
+  const page = document.querySelector("#settings-page");
+  if (!page) return;
+  page.querySelectorAll<HTMLElement>("#stor-bar .stor-seg[data-part], #stor-legend .stor-key").forEach((x) => {
+    x.classList.toggle("dim", part !== null && x.dataset.part !== part);
+  });
+});
 
 /** Remove items one after another. Returns how many bytes were freed. */
 async function storClean(part: string, items: StorItem[]): Promise<number> {
@@ -3715,6 +3755,9 @@ document.addEventListener("click", async (ev) => {
       break;
     case "stor-clean-all":
       askStorCleanAll(el.dataset.part!);
+      break;
+    case "stor-jump":
+      document.querySelector("#stor-" + el.dataset.part)?.scrollIntoView({ behavior: "smooth", block: "start" });
       break;
     case "set-cat":
       showSetCat(el.dataset.cat as SetCat);
