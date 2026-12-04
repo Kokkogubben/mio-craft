@@ -95,6 +95,7 @@ pub fn router(l: Launcher, token: String) -> Router {
         .route("/instances/{id}/install", post(install_instance))
         .route("/instances/{id}/duplicate", post(duplicate_instance))
         .route("/instances/{id}/mod-check", get(check_mods))
+        .route("/instances/{id}/memory-advice", get(memory_advice))
         .route("/instances/{id}/mod-sets", get(list_mod_sets).post(create_mod_set))
         .route("/instances/{id}/mod-sets/switch", post(switch_mod_set))
         .route("/instances/{id}/mod-sets/rename", post(rename_mod_set))
@@ -261,6 +262,10 @@ async fn account_skin(State(s): State<AppState>, Path(id): Path<String>) -> std:
 async fn worn_cape(State(s): State<AppState>, Path(id): Path<String>) -> std::result::Result<Response, ApiError> {
     let png = outfit::worn_cape(&s.l, &id).await?;
     Ok(([("content-type", "image/png"), ("cache-control", "no-store")], png).into_response())
+}
+
+async fn memory_advice(State(s): State<AppState>, Path(id): Path<String>) -> R<crate::memory::Advice> {
+    Ok(Json(crate::memory::advise(&s.l, &id).await?))
 }
 
 async fn check_mods(State(s): State<AppState>, Path(id): Path<String>) -> R<mod_check::Report> {

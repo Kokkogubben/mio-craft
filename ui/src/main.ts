@@ -2073,6 +2073,47 @@ function loadSettingsInfo(): Promise<void> {
   return settingsInfoLoad;
 }
 
+// ---------- memory advice (in Edit instance) ----------
+
+type MemAdvice = { total_mb: number | null; mods: number; shaders: boolean; recommended_mb: number; max_mb: number | null };
+
+const gb = (mb: number) => {
+  const g = mb / 1024;
+  return `${Number.isInteger(g) ? g : g.toFixed(1)} GB`;
+};
+
+/** Suggest memory from the mod count and this computer's RAM, and warn as the field changes. */
+function memoryAdvice(instanceId: string) {
+  const box = document.querySelector<HTMLElement>("#ie-mem");
+  const input = document.querySelector<HTMLInputElement>("#ie-ram");
+  if (!box || !input) return;
+  api<MemAdvice>("GET", `/instances/${enc(instanceId)}/memory-advice`)
+    .then((a) => {
+      const draw = () => {
+        if (!box.isConnected) return;
+        const v = Number(input.value) || 0;
+        const what = a.mods ? `${a.mods} mod${a.mods === 1 ? "" : "s"}${a.shaders ? " and shaders" : ""}` : "no mods";
+        const pc = a.total_mb ? ` This computer has ${Math.round(a.total_mb / 1024)} GB.` : "";
+        let warn = "";
+        if (a.max_mb && v > a.max_mb)
+          warn = `That leaves too little for the rest of your computer. Keep it at ${gb(a.max_mb)} or less.`;
+        else if (v && v < a.recommended_mb - 1024) warn = `With ${what}, the game may run out of memory and stutter or crash.`;
+        else if (v > a.recommended_mb + 4096 && v > 8192) warn = "More than it needs. Lots of unused memory can make the game stutter now and then.";
+        box.classList.toggle("warn", !!warn);
+        box.innerHTML = `<span>Suggested for ${what}: <strong>${gb(a.recommended_mb)}</strong>.${pc}${warn ? ` <span class="mem-warn">${warn}</span>` : ""}</span>${
+          v !== a.recommended_mb ? `<button type="button" class="btn small ghost" id="ie-mem-use">Use ${gb(a.recommended_mb)}</button>` : ""
+        }`;
+        box.querySelector("#ie-mem-use")?.addEventListener("click", () => {
+          input.value = String(a.recommended_mb);
+          draw();
+        });
+      };
+      input.addEventListener("input", draw);
+      draw();
+    })
+    .catch(() => box.remove());
+}
+
 // ---------- storage (a settings category) ----------
 // Each part is scanned on its own, so the quick ones show up while the big folders are still counted.
 
@@ -3019,6 +3060,7 @@ async function instanceModal(inst: Instance) {
       </div>
     </div>
     <label class="field"><span>Memory (MB)</span><input id="ie-ram" type="number" min="1024" step="512" class="input" value="${esc(inst.ram_mb ?? S.cfg?.default_ram_mb ?? 4096)}"/></label>
+    <div class="mem-advice" id="ie-mem" aria-live="polite"><span class="skel-line" style="width:70%"></span></div>
     <label class="field"><span>Java arguments</span><input id="ie-jvm" class="input mono" placeholder="-XX:+UseG1GC" value="${esc((inst.jvm_args ?? S.cfg?.extra_jvm_args ?? []).join(" "))}"/></label>
     <div class="field"><span>Window</span>
       <div class="win-row">
@@ -3057,6 +3099,7 @@ async function instanceModal(inst: Instance) {
       <span><button class="btn danger ghost" id="ie-del">Delete instance</button> <button class="btn ghost" id="ie-dup" title="Copy this instance with its worlds, mods and settings">Duplicate</button></span>
       <span><button class="btn ghost" data-action="close-modal">Cancel</button> <button class="btn primary" id="ie-save">Save</button></span>
     </div>`);
+  memoryAdvice(inst.id);
   // Icon draft, saved with the rest.
   const icon = { loader: inst.loader, icon_color: inst.icon_color ?? "", icon_glyph: inst.icon_glyph ?? "", icon_image: inst.icon_image ?? "" };
   const drawIcon = () => {

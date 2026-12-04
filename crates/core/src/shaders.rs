@@ -14,7 +14,7 @@ use crate::{instances, mods, paths, Event, Launcher};
 
 /// Mods that load shader packs. Iris needs Sodium, which the mod browser
 /// installs with it.
-const SHADER_LOADER_MOD_IDS: [&str; 3] = ["iris", "oculus", "optifine"];
+pub(crate) const SHADER_LOADER_MOD_IDS: [&str; 3] = ["iris", "oculus", "optifine"];
 /// Iris on Modrinth, offered when an instance has no shader loader yet.
 pub const IRIS_MODRINTH_ID: &str = "YL57xq9U";
 

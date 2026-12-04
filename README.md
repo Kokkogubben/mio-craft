@@ -39,7 +39,7 @@ MioCraft does three things:
   | **Legacy Fabric** | 1.3 to 1.13.2 (Fabric for old versions) |
 
   LiteLoader, Rift and ModLoader are not supported: they are no longer maintained.
-- Every instance keeps its **own game folder** (mods, saves, resource packs, logs) and its own memory and Java arguments (under **Edit**); game files, libraries and Java are shared between instances so they're only downloaded once
+- Every instance keeps its **own game folder** (mods, saves, resource packs, logs) and its own memory and Java arguments (under **Edit**, which suggests how much memory to give from the mod count and your computer's RAM); game files, libraries and Java are shared between instances so they're only downloaded once
 - **Instance icons**: a colour, a pixel symbol or your own picture, under **Edit**
 - **Right-click an instance** to play, open its folder, edit, **duplicate** (a full copy with worlds and mods), export or delete it
 - **Search and group instances**: type in the box above the instance list to filter by name, version, loader or group. Right-click → **Move to group…** puts instances in folders you can fold away
