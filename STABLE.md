@@ -38,5 +38,6 @@ gh workflow run stable.yml -f version=0.9.0
 
 | Version | Released | Status | Notes |
 |---|---|---|---|
-| 0.9.0 | 2026-11-25 | Latest, not yet stable | Waits for the rules above. Not yet tried in a real game: window size and fullscreen, the command before launch, playtime, minimizing while playing, building a modpack with Claude, installing resource packs from the browser. |
+| 0.10.0 | 2026-12-05 | Latest, not yet stable | Waits for the rules above. Not yet tried in a real game: importing from other launchers, world backups and restores, memory advice on macOS and Linux. |
+| 0.9.0 | 2026-11-25 | Not yet stable | Waits for the rules above. Not yet tried in a real game: window size and fullscreen, the command before launch, playtime, minimizing while playing, building a modpack with Claude, installing resource packs from the browser. |
 | 0.8.0 | 2026-11-23 | **Stable** | First stable version. |
