@@ -159,7 +159,7 @@ server.registerTool(
   "check_mods",
   {
     description:
-      "Check an instance's enabled mods without starting the game: required mods that are missing, mods made for another loader, and mods installed twice. Mods bundled inside other jars count as installed. Version ranges aren't checked, so a test launch is still worth it.",
+      "Check an instance's enabled mods without starting the game: required mods that are missing, mods made for another loader or Minecraft version, mods installed twice, and mods that declare they break another installed mod. Mods bundled inside other jars count as installed. Version ranges of dependencies aren't checked, so a test launch is still worth it.",
     inputSchema: { instance_id: z.string() },
   },
   async ({ instance_id }) =>

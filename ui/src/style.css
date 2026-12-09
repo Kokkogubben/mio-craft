@@ -3658,3 +3658,13 @@ div.cl-text {
 .il-src[hidden] {
   display: none;
 }
+
+.ask-list {
+  margin: 8px 0;
+  padding-left: 18px;
+  max-height: 40vh;
+  overflow-y: auto;
+}
+.ask-list li {
+  margin: 3px 0;
+}

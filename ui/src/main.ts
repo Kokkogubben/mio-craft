@@ -1997,7 +1997,7 @@ function onEvent(e: any) {
  * open (so an Edit dialog behind it keeps its changes). `body` is HTML.
  * Resolves true for yes; Esc, Cancel and clicking outside are no.
  */
-function ask(o: { title: string; body: string; ok: string; danger?: boolean }): Promise<boolean> {
+function ask(o: { title: string; body: string; ok: string; cancel?: string; danger?: boolean }): Promise<boolean> {
   return new Promise((done) => {
     const box = document.createElement("div");
     box.className = "ask-root";
@@ -2006,7 +2006,7 @@ function ask(o: { title: string; body: string; ok: string; danger?: boolean }): 
         <h2 id="ask-title">${esc(o.title)}</h2>
         <p id="ask-body">${o.body}</p>
         <div class="modal-actions">
-          <button class="btn ghost" data-ask="no">Cancel</button>
+          <button class="btn ghost" data-ask="no">${esc(o.cancel ?? "Cancel")}</button>
           <button class="btn ${o.danger ? "danger" : "primary"}" data-ask="yes">${esc(o.ok)}</button>
         </div>
       </div>`;
@@ -3723,8 +3723,32 @@ function playInstance(inst: Instance, server?: string) {
     return;
   }
   busy(`launch:${inst.id}`, async () => {
+    if (!(await modsLookOk(inst))) return;
     await api("POST", `/instances/${enc(inst.id)}/launch`, server ? { server } : {});
   });
+}
+
+/**
+ * Before the game starts: check the mods (quick when the Mods tab already did,
+ * the core keeps what it read), and if something is wrong say so, with the
+ * choice to play anyway or go fix it. A failed check never blocks playing.
+ */
+async function modsLookOk(inst: Instance): Promise<boolean> {
+  if (inst.loader === "vanilla") return true;
+  const r = await api<{ problems: { file: string; message: string }[] }>("GET", `/instances/${enc(inst.id)}/mod-check`).catch(() => null);
+  if (!r) return true;
+  S.modCheck = { for: inst.id, problems: r.problems };
+  if (!r.problems.length) return true;
+  const n = r.problems.length;
+  const shown = r.problems.slice(0, 6);
+  const play = await ask({
+    title: n === 1 ? `A problem with ${inst.name}'s mods` : `${n} problems with ${inst.name}'s mods`,
+    body: `The game may not start, or may crash.</p><ul class="ask-list">${shown.map((p) => `<li>${esc(p.message)}</li>`).join("")}${n > shown.length ? `<li>and ${n - shown.length} more (the Mods tab lists them all)</li>` : ""}</ul><p class="muted small">Fix them in the Mods tab, or play anyway if you know they're fine.`,
+    ok: "Play anyway",
+    cancel: "Go to Mods",
+  });
+  if (!play) openTab(inst, "mods");
+  return play;
 }
 
 

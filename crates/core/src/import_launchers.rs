@@ -308,7 +308,7 @@ pub async fn scan(l: &Launcher) -> Result<Scan> {
     .map_err(|e| anyhow!(e))
 }
 
-fn scan_origin(origin: Origin) -> (SourceInfo, Vec<Candidate>) {
+pub(crate) fn scan_origin(origin: Origin) -> (SourceInfo, Vec<Candidate>) {
     let roots = roots(origin);
     let mut info = SourceInfo { origin, label: origin.label().into(), root: None, found: false, error: None };
     let mut out = vec![];
